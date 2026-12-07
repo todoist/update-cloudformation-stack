@@ -37,6 +37,7 @@ This action requires the following permissions:
 - cloudformation:DescribeStacks
 - cloudformation:UpdateStack
 - cloudformation:DescribeStackEvents
+- cloudformation:GetTemplateSummary (optional, for the parameter change record)
 
 ## Example
 
@@ -57,6 +58,19 @@ jobs:
 ```
 
 The action will monitor stack update progress and fail if update fails.
+
+## Parameter change record
+
+Once CloudFormation accepts the update, the action logs each parameter it
+changes as `Name: "previous" → "new"`. Running under GitHub Actions, it also
+adds a table of those changes to the job summary, so the run history of a
+workflow shows what every value was before each deploy. To roll back, run the
+update again with the previous value.
+
+Parameters left out of the `parameters` input aren't listed, since they keep
+their values. NoEcho parameters are never recorded. Telling them apart needs
+`cloudformation:GetTemplateSummary`; without it the action warns and records
+nothing.
 
 ## Failure reporting
 

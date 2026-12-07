@@ -79,3 +79,46 @@ func Test_mdCell(t *testing.T) {
 		t.Errorf("mdCell() = %q, want %q", got, want)
 	}
 }
+
+func Test_mdValue(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"v1", "`\"v1\"`"},
+		{"a  b", "`\"a  b\"`"},
+		{"a\nb|c", "`\"a\\nb\\|c\"`"},
+		{"x``y", "```\"x``y\"```"},
+	} {
+		if got := mdValue(tc.in); got != tc.want {
+			t.Errorf("mdValue(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func Test_writeChangesSummary(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "summary.md")
+	if err := os.WriteFile(name, []byte("earlier step output\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	changes := []paramChange{{"ImageTag", "v1", "v2"}, {"Note", "a  b", ""}}
+	if err := writeChangesSummary(name, "foo", changes); err != nil {
+		t.Fatal(err)
+	}
+	failed := &updateFailed{stackARN: "arn:aws:cloudformation:eu-west-1:1:stack/foo/abc", status: types.ResourceStatusUpdateRollbackComplete}
+	if err := failed.writeSummary(name); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "earlier step output\n" +
+		"## CloudFormation parameter changes (foo)\n\n" +
+		"| Parameter | Previous | New |\n" +
+		"| --- | --- | --- |\n" +
+		"| ImageTag | `\"v1\"` | `\"v2\"` |\n" +
+		"| Note | `\"a  b\"` | `\"\"` |\n\n" +
+		"## ❌ CloudFormation deployment failed (UPDATE_ROLLBACK_COMPLETE)\n\n" +
+		"[View stack events in the AWS Console](https://console.aws.amazon.com/go/view?arn=arn%3Aaws%3Acloudformation%3Aeu-west-1%3A1%3Astack%2Ffoo%2Fabc)\n"
+	if string(got) != want {
+		t.Errorf("summary file holds\n%s\nwant\n%s", got, want)
+	}
+}
