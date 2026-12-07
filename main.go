@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -76,11 +77,20 @@ func run(ctx context.Context, express bool, stackName string, args []string) err
 		return fmt.Errorf("DescribeStacks returned %d stacks, expected 1", l)
 	}
 	stack := desc.Stacks[0]
+	noEcho, err := noEchoParams(ctx, svc, stackName)
+	record := err == nil
+	if !record {
+		log.Print(githubWarnPrefix, "not recording parameter changes, cannot tell which parameters are NoEcho: ", err)
+	}
 	var params []types.Parameter
+	var changes []paramChange
 	for _, p := range stack.Parameters {
 		k := unptr(p.ParameterKey)
 		if v, ok := toReplace[k]; ok {
 			params = append(params, types.Parameter{ParameterKey: &k, ParameterValue: &v})
+			if old := unptr(p.ParameterValue); record && !noEcho[k] && old != v {
+				changes = append(changes, paramChange{name: k, old: old, new: v})
+			}
 			delete(toReplace, k)
 			continue
 		}
@@ -116,6 +126,12 @@ func run(ctx context.Context, express bool, stackName string, args []string) err
 	})
 	if err != nil {
 		return err
+	}
+	logChanges(changes)
+	if name := os.Getenv("GITHUB_STEP_SUMMARY"); name != "" && len(changes) != 0 {
+		if err := writeChangesSummary(name, stackName, changes); err != nil {
+			debugf("cannot write step summary: %v", err)
+		}
 	}
 	log.Print("polling for stack updates until it's ready, this may take a while")
 	oldEventsCutoff := time.Now().Add(-time.Hour)
@@ -222,11 +238,79 @@ func (e *updateFailed) writeSummary(filename string) error {
 		b.WriteString("\n")
 	}
 	fmt.Fprintf(&b, "[View stack events in the AWS Console](%s)\n", e.consoleURL())
-	return os.WriteFile(filename, b.Bytes(), 0666)
+	return appendFile(filename, b.Bytes())
 }
 
 func (e *updateFailed) consoleURL() string {
 	return "https://console.aws.amazon.com/go/view?arn=" + url.QueryEscape(e.stackARN)
+}
+
+// paramChange is a stack parameter whose value an update changes.
+type paramChange struct {
+	name, old, new string
+}
+
+// noEchoParams returns the names of the stack's NoEcho parameters, whose values
+// must never be recorded. The template says so for certain, where guessing from
+// the asterisks DescribeStacks returns in their place would not.
+func noEchoParams(ctx context.Context, svc *cloudformation.Client, stackName string) (map[string]bool, error) {
+	out, err := svc.GetTemplateSummary(ctx, &cloudformation.GetTemplateSummaryInput{StackName: &stackName})
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]bool)
+	for _, p := range out.Parameters {
+		if unptr(p.NoEcho) {
+			m[unptr(p.ParameterKey)] = true
+		}
+	}
+	return m, nil
+}
+
+// logChanges logs each change with its values quoted. Under GitHub Actions,
+// workflow commands are suspended while logging, since a value like
+// "::stop-commands::x" would otherwise be acted on.
+func logChanges(changes []paramChange) {
+	if len(changes) == 0 {
+		return
+	}
+	if underGithub {
+		token := newToken()
+		log.Printf("::stop-commands::%s", token)
+		defer log.Printf("::%s::", token)
+	}
+	for _, c := range changes {
+		log.Printf("%s: %s → %s", c.name, strconv.Quote(c.old), strconv.Quote(c.new))
+	}
+}
+
+// writeChangesSummary appends a Markdown table of the parameter changes to the
+// named file, meant for the GitHub Actions job summary. It's the record of what
+// each value was before, so rolling back means passing the previous value.
+func writeChangesSummary(filename, stackName string, changes []paramChange) error {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "## CloudFormation parameter changes (%s)\n\n", mdCell(stackName))
+	b.WriteString("| Parameter | Previous | New |\n| --- | --- | --- |\n")
+	for _, c := range changes {
+		fmt.Fprintf(&b, "| %s | %s | %s |\n", mdCell(c.name), mdValue(c.old), mdValue(c.new))
+	}
+	b.WriteString("\n")
+	return appendFile(filename, b.Bytes())
+}
+
+// appendFile appends data to the named file, creating it if needed. The job
+// summary of one step can get more than one section, so writes must not
+// truncate it.
+func appendFile(filename string, data []byte) error {
+	f, err := os.OpenFile(filename, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0666)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err1 := f.Close(); err == nil {
+		err = err1
+	}
+	return err
 }
 
 // oneLine collapses runs of whitespace (including newlines) into single spaces
@@ -245,6 +329,24 @@ func oneLine(s string) string {
 		return ' '
 	}
 	return strings.TrimSpace(strings.Map(f, s))
+}
+
+// mdValue renders a parameter value losslessly in a Markdown table cell: a
+// quoted Go string keeps whitespace and control characters visible, inside a
+// code span fenced with more backticks than the value holds in a row.
+func mdValue(s string) string {
+	q := strings.ReplaceAll(strconv.Quote(s), "|", "\\|")
+	var run, longest int
+	for _, r := range q {
+		if r != '`' {
+			run = 0
+			continue
+		}
+		run++
+		longest = max(longest, run)
+	}
+	fence := strings.Repeat("`", longest+1)
+	return fence + q + fence
 }
 
 // mdCell makes a reason safe to embed in a Markdown table cell.
