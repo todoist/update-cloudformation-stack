@@ -5,7 +5,7 @@ This GitHub Action updates existing CloudFormation stack by changing some of its
 ## Usage
 
 ```yaml
-- uses: todoist/update-cloudformation-stack@<commit> # v1.0.0
+- uses: todoist/update-cloudformation-stack@main
   with:
     stack: my-stack-name
     parameters: |
@@ -13,10 +13,8 @@ This GitHub Action updates existing CloudFormation stack by changing some of its
       Name2=value2
 ```
 
-Pin the action to the full commit SHA of a release tag. The action runs with
-your deploy credentials, and a branch or tag can move under you; a commit
-can't. Each release pins its image by digest, so the commit fixes the code
-that runs too.
+`action.yml` pins the image by digest, so the code that runs with your deploy
+credentials only changes when a reviewed change to `main` bumps that digest.
 
 ## Inputs
 
@@ -55,7 +53,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::123456789012:role/my-role
           aws-region: us-east-1
-      - uses: todoist/update-cloudformation-stack@<commit> # v1.0.0
+      - uses: todoist/update-cloudformation-stack@main
         with:
           stack: production-stack
           parameters: |
@@ -106,5 +104,4 @@ On such stacks UpdateStack API call does not recognize parameters-only changes a
 3. In a second change, point `runs.image` in `action.yml` at that image's
    digest, and run the same check on `oci://ghcr.io/todoist/update-cloudformation-stack@sha256:<digest>`
    so a mistyped digest fails here instead of in callers' deploys.
-4. Tag the merge commit of that second change with the next version and bump
-   the callers' pinned SHA.
+4. Once that merges, callers on `@main` run the new image.
