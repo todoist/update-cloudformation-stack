@@ -101,9 +101,10 @@ On such stacks UpdateStack API call does not recognize parameters-only changes a
 
 1. Merge the change to `main`. The publish workflow pushes the image as
    `:latest` and as `:<commit>`, with a build provenance attestation.
-2. Check the attestation names that commit:
-   `gh attestation verify oci://ghcr.io/todoist/update-cloudformation-stack:<commit> --repo todoist/update-cloudformation-stack`
+2. Check the attestation ties that image to the merged commit on `main`:
+   `gh attestation verify oci://ghcr.io/todoist/update-cloudformation-stack:<commit> --repo todoist/update-cloudformation-stack --source-digest <commit> --source-ref refs/heads/main`
 3. In a second change, point `runs.image` in `action.yml` at that image's
-   digest.
-4. Tag the merge commit of that second change with the next version (`v1.1.0`)
-   and bump the callers' pinned SHA.
+   digest, and run the same check on `oci://ghcr.io/todoist/update-cloudformation-stack@sha256:<digest>`
+   so a mistyped digest fails here instead of in callers' deploys.
+4. Tag the merge commit of that second change with the next version and bump
+   the callers' pinned SHA.
