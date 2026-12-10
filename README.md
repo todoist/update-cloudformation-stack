@@ -14,7 +14,7 @@ This GitHub Action updates existing CloudFormation stack by changing some of its
 ```
 
 `action.yml` pins the image by digest, so the code that runs with your deploy
-credentials only changes when a reviewed change to `main` bumps that digest.
+credentials only changes when a pull request to `main` bumps that digest.
 
 ## Inputs
 
