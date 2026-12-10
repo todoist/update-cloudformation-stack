@@ -18,7 +18,7 @@ inputs:
 
 runs:
   using: docker
-  image: docker://ghcr.io/todoist/update-cloudformation-stack:latest
+  image: docker://ghcr.io/todoist/update-cloudformation-stack@sha256:c78221186f9f2a51c134365d025cb3c7b8fa1f4f8addf6f5382657886f52ccb5
   args:
     - '-stack=${{ inputs.stack }}'
     - '-express=${{ inputs.express }}'

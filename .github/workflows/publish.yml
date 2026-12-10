@@ -33,6 +33,7 @@ jobs:
             linux/amd64
           tags: |
             ghcr.io/todoist/update-cloudformation-stack:latest
+            ghcr.io/todoist/update-cloudformation-stack:${{ github.sha }}
           outputs: type=image,oci-mediatypes=true,compression=zstd,compression-level=6,force-compression=true
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -5,13 +5,18 @@ This GitHub Action updates existing CloudFormation stack by changing some of its
 ## Usage
 
 ```yaml
-- uses: todoist/update-cloudformation-stack@main
+- uses: todoist/update-cloudformation-stack@<commit> # v1.0.0
   with:
     stack: my-stack-name
     parameters: |
       Name1=value1
       Name2=value2
 ```
+
+Pin the action to the full commit SHA of a release tag. The action runs with
+your deploy credentials, and a branch or tag can move under you; a commit
+can't. Each release pins its image by digest, so the commit fixes the code
+that runs too.
 
 ## Inputs
 
@@ -50,7 +55,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::123456789012:role/my-role
           aws-region: us-east-1
-      - uses: todoist/update-cloudformation-stack@main
+      - uses: todoist/update-cloudformation-stack@<commit> # v1.0.0
         with:
           stack: production-stack
           parameters: |
@@ -91,3 +96,14 @@ This action doesn't work for stacks that rely on template transformations
 On such stacks UpdateStack API call does not recognize parameters-only changes and the action reports there's nothing to update.
 
 [transform]: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/transform-section-structure.html
+
+## Releasing
+
+1. Merge the change to `main`. The publish workflow pushes the image as
+   `:latest` and as `:<commit>`, with a build provenance attestation.
+2. Check the attestation names that commit:
+   `gh attestation verify oci://ghcr.io/todoist/update-cloudformation-stack:<commit> --repo todoist/update-cloudformation-stack`
+3. In a second change, point `runs.image` in `action.yml` at that image's
+   digest.
+4. Tag the merge commit of that second change with the next version (`v1.1.0`)
+   and bump the callers' pinned SHA.
